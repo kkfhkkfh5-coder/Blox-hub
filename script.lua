@@ -1,4 +1,4 @@
--- Delta Hub | Blox Fruits Enemies Folder Client Script (Delta Ready)
+-- Delta Hub | Blox Fruits Enemies Folder Client Script (Delta Ready + Fallback GUI)
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer
 
@@ -6,40 +6,7 @@ if getgenv and type(getgenv().DeltaBloxFarmCleanup) == "function" then
 	pcall(getgenv().DeltaBloxFarmCleanup)
 end
 
--- 1. Load UI Library
-local function loadLibrary()
-	local httpGet = (type(game) == "userdata" and type(game.HttpGet) == "function")
-		and function(u) return game:HttpGet(u) end
-		or nil
-	local compile = (type(loadstring) == "function") and loadstring or nil
-
-	if not httpGet or not compile then
-		warn("[Delta Hub] HttpGet or loadstring is unavailable in this environment")
-		return nil
-	end
-
-	local ok, lib = pcall(function()
-		local source = httpGet(
-			"https://raw.githubusercontent.com/x2neptunedev/Delta-UI/main/Library.lua"
-		)
-		local chunk = compile(source)
-		if type(chunk) ~= "function" then
-			error("Failed to compile UI Library chunk")
-		end
-		return chunk()
-	end)
-
-	if ok and type(lib) == "table" then
-		return lib
-	end
-	warn("[Delta Hub] Failed to load UI Library:", tostring(lib))
-	return nil
-end
-
-local Library = loadLibrary()
-if not Library then return end
-
--- 2. Configuration
+-- 1. Configuration
 local Config = {
 	AutoFarm = false,
 	AutoLevel = false,
@@ -74,7 +41,8 @@ local Runtime = {
 	Running = true,
 	Cleaned = false,
 	BossFightActive = false,
-	Connections = {}
+	Connections = {},
+	FallbackGui = nil
 }
 
 local function trackConnection(conn)
@@ -84,7 +52,7 @@ local function trackConnection(conn)
 	return conn
 end
 
--- 3. Character & Enemies Helpers
+-- 2. Character & Enemies Helpers
 local function getCharacterParts()
 	local char = player.Character
 	if not char or not char.Parent then return nil, nil, nil end
@@ -97,12 +65,10 @@ local function getCharacterParts()
 end
 
 local function getEnemiesFolder()
-	-- المجلد الرسمي للأعداء في Blox Fruits
 	local enemies = workspace:FindFirstChild("Enemies")
 	if enemies then
 		return enemies
 	end
-	-- بديل احتياطي للبيئات التجريبية
 	return workspace:FindFirstChild("TrainingNPCs")
 end
 
@@ -253,124 +219,296 @@ local function attackEnemy(enemy)
 	end
 end
 
--- 4. UI Setup
-local okWin, Window = pcall(function()
-	return Library:CreateWindow({
-		Title = "Blox Fruits | Delta Hub",
-		SubTitle = "Enemies Folder Mode"
-	})
-end)
-
-if not okWin or not Window then
-	warn("[Delta Hub] Failed to create UI Window")
-	return
+local function startBossFight()
+	local boss = findTarget(Config.SelectedBoss)
+	if not boss then
+		warn("[Delta Hub] Boss not found in Enemies:", Config.SelectedBoss)
+		return
+	end
+	Config.AutoFarm = false
+	Runtime.BossFightActive = true
+	if moveToEnemy(boss) then
+		attackEnemy(boss)
+	end
 end
 
-local function createTabSafe(name)
-	local okTab, tab = pcall(function()
-		return Window:CreateTab(name)
-	end)
-	if okTab and tab then
-		return tab
+-- 3. UI Library Loader (with safe fallback)
+local function loadLibrary()
+	local httpGet = (type(game) == "userdata" and type(game.HttpGet) == "function")
+		and function(u) return game:HttpGet(u) end
+		or nil
+	local compile = (type(loadstring) == "function") and loadstring or nil
+
+	if not httpGet or not compile then
+		warn("[Delta Hub] HttpGet or loadstring unavailable")
+		return nil
 	end
+
+	local urls = {
+		"https://raw.githubusercontent.com/x2neptunedev/Delta-UI/main/Library.lua",
+	}
+
+	for _, url in ipairs(urls) do
+		local ok, lib = pcall(function()
+			local source = httpGet(url)
+			if type(source) ~= "string" or #source == 0 then
+				error("Empty UI Library response")
+			end
+			local trimmed = source:match("^%s*(.-)%s*$") or ""
+			if trimmed:sub(1, 1) == "<" or trimmed:lower():find("<!doctype html", 1, true) then
+				error("HTML response instead of Lua")
+			end
+			local chunk = compile(source)
+			if type(chunk) ~= "function" then
+				error("Failed to compile UI Library chunk")
+			end
+			return chunk()
+		end)
+
+		if ok and type(lib) == "table" then
+			return lib
+		end
+		warn("[Delta Hub] Failed to load UI Library:", tostring(lib))
+	end
+
 	return nil
 end
 
-local Main = createTabSafe("Main")
-local Boss = createTabSafe("Bosses")
-local Settings = createTabSafe("Settings")
-
-local function createToggleSafe(tab, opts)
-	if not tab then return end
-	local ok = pcall(function()
-		tab:CreateToggle({
-			Name = opts.Name,
-			Default = opts.Default,
-			Callback = opts.Callback
-		})
-	end)
-	if not ok then
-		pcall(function()
-			tab:CreateToggle(opts.Name, opts.Default, opts.Callback)
-		end)
+local function createFallbackGUI()
+	local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 10)
+	if not playerGui then
+		warn("[Delta Hub] PlayerGui not found for fallback UI")
+		return
 	end
-end
 
-createToggleSafe(Main, {
-	Name = "Auto Farm",
-	Default = false,
-	Callback = function(value)
-		Config.AutoFarm = not not value
+	local oldGui = playerGui:FindFirstChild("DeltaHubFallbackGui")
+	if oldGui then
+		oldGui:Destroy()
+	end
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "DeltaHubFallbackGui"
+	gui.ResetOnSpawn = false
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.Parent = playerGui
+	Runtime.FallbackGui = gui
+
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.new(0, 240, 0, 225)
+	frame.Position = UDim2.new(0, 20, 0.5, -112)
+	frame.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+	frame.BorderSizePixel = 0
+	frame.Active = true
+	frame.Draggable = true
+	frame.Parent = gui
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 10)
+	corner.Parent = frame
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -40, 0, 34)
+	title.Position = UDim2.new(0, 10, 0, 4)
+	title.BackgroundTransparency = 1
+	title.Text = "Delta Hub (Fallback)"
+	title.TextColor3 = Color3.fromRGB(255, 255, 255)
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.Font = Enum.Font.GothamBold
+	title.TextSize = 14
+	title.Parent = frame
+
+	local closeBtn = Instance.new("TextButton")
+	closeBtn.Size = UDim2.new(0, 28, 0, 28)
+	closeBtn.Position = UDim2.new(1, -34, 0, 7)
+	closeBtn.BackgroundColor3 = Color3.fromRGB(160, 45, 55)
+	closeBtn.Text = "X"
+	closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	closeBtn.Font = Enum.Font.GothamBold
+	closeBtn.TextSize = 13
+	closeBtn.Parent = frame
+
+	local closeCorner = Instance.new("UICorner")
+	closeCorner.CornerRadius = UDim.new(0, 6)
+	closeCorner.Parent = closeBtn
+
+	local function makeToggleButton(textPrefix, yPos, initialState, onToggle)
+		local btn = Instance.new("TextButton")
+		btn.Size = UDim2.new(1, -20, 0, 34)
+		btn.Position = UDim2.new(0, 10, 0, yPos)
+		btn.BackgroundColor3 = initialState and Color3.fromRGB(45, 130, 85) or Color3.fromRGB(45, 49, 60)
+		btn.Text = textPrefix .. ": " .. (initialState and "ON" or "OFF")
+		btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		btn.Font = Enum.Font.GothamSemibold
+		btn.TextSize = 13
+		btn.Parent = frame
+
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0, 7)
+		c.Parent = btn
+
+		btn.MouseButton1Click:Connect(function()
+			local nextState = onToggle()
+			btn.Text = textPrefix .. ": " .. (nextState and "ON" or "OFF")
+			btn.BackgroundColor3 = nextState and Color3.fromRGB(45, 130, 85) or Color3.fromRGB(45, 49, 60)
+		end)
+		return btn
+	end
+
+	makeToggleButton("Auto Farm", 46, Config.AutoFarm, function()
+		Config.AutoFarm = not Config.AutoFarm
 		if Config.AutoFarm then
 			Runtime.BossFightActive = false
 		end
-		print("[Delta Hub] Auto Farm:", Config.AutoFarm)
-	end
-})
-
-createToggleSafe(Main, {
-	Name = "Auto Level",
-	Default = false,
-	Callback = function(value)
-		Config.AutoLevel = not not value
-		print("[Delta Hub] Auto Level:", Config.AutoLevel)
-	end
-})
-
-createToggleSafe(Main, {
-	Name = "Auto Equip Weapon",
-	Default = Config.AutoEquipTool,
-	Callback = function(value)
-		Config.AutoEquipTool = not not value
-	end
-})
-
-if Boss then
-	pcall(function()
-		Boss:CreateDropdown({
-			Name = "Select Boss",
-			Options = BossList,
-			Default = Config.SelectedBoss,
-			Callback = function(value)
-				if type(value) == "string" then
-					Config.SelectedBoss = value
-					print("[Delta Hub] Selected Boss:", value)
-				end
-			end
-		})
+		return Config.AutoFarm
 	end)
 
-	pcall(function()
-		Boss:CreateButton({
-			Name = "Boss Fight",
-			Callback = function()
-				local boss = findTarget(Config.SelectedBoss)
-				if not boss then
-					warn("[Delta Hub] Boss not found in Enemies:", Config.SelectedBoss)
-					return
-				end
-				Config.AutoFarm = false
-				Runtime.BossFightActive = true
-				if moveToEnemy(boss) then
-					attackEnemy(boss)
-				end
-			end
-		})
+	makeToggleButton("Auto Level", 88, Config.AutoLevel, function()
+		Config.AutoLevel = not Config.AutoLevel
+		return Config.AutoLevel
+	end)
+
+	makeToggleButton("Auto Equip", 130, Config.AutoEquipTool, function()
+		Config.AutoEquipTool = not Config.AutoEquipTool
+		return Config.AutoEquipTool
+	end)
+
+	local bossBtn = Instance.new("TextButton")
+	bossBtn.Size = UDim2.new(1, -20, 0, 34)
+	bossBtn.Position = UDim2.new(0, 10, 0, 172)
+	bossBtn.BackgroundColor3 = Color3.fromRGB(65, 95, 175)
+	bossBtn.Text = "Boss Fight (" .. Config.SelectedBoss .. ")"
+	bossBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	bossBtn.Font = Enum.Font.GothamSemibold
+	bossBtn.TextSize = 12
+	bossBtn.Parent = frame
+
+	local bossCorner = Instance.new("UICorner")
+	bossCorner.CornerRadius = UDim.new(0, 7)
+	bossCorner.Parent = bossBtn
+
+	bossBtn.MouseButton1Click:Connect(function()
+		startBossFight()
+	end)
+
+	closeBtn.MouseButton1Click:Connect(function()
+		gui.Enabled = false
 	end)
 end
 
-createToggleSafe(Settings, {
-	Name = "UI Theme",
-	Default = Config.UITheme,
-	Callback = function(value)
-		Config.UITheme = not not value
-		if type(Library.SetTheme) == "function" then
+-- 4. UI Setup
+local Library = loadLibrary()
+local Window = nil
+
+if Library then
+	local okWin, win = pcall(function()
+		return Library:CreateWindow({
+			Title = "Blox Fruits | Delta Hub",
+			SubTitle = "Enemies Folder Mode"
+		})
+	end)
+	if okWin and win then
+		Window = win
+	end
+end
+
+if Window then
+	local function createTabSafe(name)
+		local okTab, tab = pcall(function()
+			return Window:CreateTab(name)
+		end)
+		return (okTab and tab) and tab or nil
+	end
+
+	local Main = createTabSafe("Main")
+	local Boss = createTabSafe("Bosses")
+	local Settings = createTabSafe("Settings")
+
+	local function createToggleSafe(tab, opts)
+		if not tab then return end
+		local ok = pcall(function()
+			tab:CreateToggle({
+				Name = opts.Name,
+				Default = opts.Default,
+				Callback = opts.Callback
+			})
+		end)
+		if not ok then
 			pcall(function()
-				Library:SetTheme(Config.UITheme and "Dark" or "Light")
+				tab:CreateToggle(opts.Name, opts.Default, opts.Callback)
 			end)
 		end
 	end
-})
+
+	createToggleSafe(Main, {
+		Name = "Auto Farm",
+		Default = false,
+		Callback = function(value)
+			Config.AutoFarm = not not value
+			if Config.AutoFarm then
+				Runtime.BossFightActive = false
+			end
+			print("[Delta Hub] Auto Farm:", Config.AutoFarm)
+		end
+	})
+
+	createToggleSafe(Main, {
+		Name = "Auto Level",
+		Default = false,
+		Callback = function(value)
+			Config.AutoLevel = not not value
+			print("[Delta Hub] Auto Level:", Config.AutoLevel)
+		end
+	})
+
+	createToggleSafe(Main, {
+		Name = "Auto Equip Weapon",
+		Default = Config.AutoEquipTool,
+		Callback = function(value)
+			Config.AutoEquipTool = not not value
+		end
+	})
+
+	if Boss then
+		pcall(function()
+			Boss:CreateDropdown({
+				Name = "Select Boss",
+				Options = BossList,
+				Default = Config.SelectedBoss,
+				Callback = function(value)
+					if type(value) == "string" then
+						Config.SelectedBoss = value
+						print("[Delta Hub] Selected Boss:", value)
+					end
+				end
+			})
+		end)
+
+		pcall(function()
+			Boss:CreateButton({
+				Name = "Boss Fight",
+				Callback = function()
+					startBossFight()
+				end
+			})
+		end)
+	end
+
+	createToggleSafe(Settings, {
+		Name = "UI Theme",
+		Default = Config.UITheme,
+		Callback = function(value)
+			Config.UITheme = not not value
+			if type(Library.SetTheme) == "function" then
+				pcall(function()
+					Library:SetTheme(Config.UITheme and "Dark" or "Light")
+				end)
+			end
+		end
+	})
+else
+	warn("[Delta Hub] Using fallback built-in GUI")
+	task.spawn(createFallbackGUI)
+end
 
 -- 5. Character Lifecycle
 trackConnection(player.CharacterAdded:Connect(function()
@@ -434,6 +572,13 @@ local function cleanup()
 		end)
 	end
 	table.clear(Runtime.Connections)
+
+	if Runtime.FallbackGui then
+		pcall(function()
+			Runtime.FallbackGui:Destroy()
+		end)
+		Runtime.FallbackGui = nil
+	end
 end
 
 if getgenv then
