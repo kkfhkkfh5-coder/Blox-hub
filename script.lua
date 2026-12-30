@@ -3,19 +3,23 @@ local lp = Players.LocalPlayer
 if getgenv and getgenv().DeltaCleanup then pcall(getgenv().DeltaCleanup) end
 
 local C = { Farm=false, Quest=true, Equip=true, Haki=true, Skills=false, Bring=false, Retreat=true, Stats=false, Stat="Melee", Store=true, ESP=true, Alert=true, Stealth=false, FPS=false, AFK=true, Boss=1, Dist=7.5, Mode="Above", QTime=0, STime=0, HTime=0, Target=nil, Home=nil, WP={}, Seen={} }
-local Bosses = {"Gorilla King","Bobby","Yeti","Mob Leader","Vice Admiral"}
+local Bosses = {"Diamond","Jeremy","Fajita","Smoke Admiral","Cursed Captain"}
 local Stats = {"Melee","Defense","Sword","Demon Fruit"}
 local Islands = {
-	{"Starter",CFrame.new(1059,16,1544),0,"Bandit"},{"Jungle",CFrame.new(-1601,37,153),15,"Monkey"},
-	{"Pirate",CFrame.new(-1142,5,3828),30,"Pirate"},{"Desert",CFrame.new(945,21,4373),60,"Desert Bandit"},
-	{"Frozen",CFrame.new(1348,87,-1325),90,"Snow Bandit"},{"Marine",CFrame.new(-4505,21,4260),120,"Marine"}
+	{"Kingdom of Rose",CFrame.new(-390,73,299),700,"Raider"},
+	{"Green Zone",CFrame.new(-2448,73,-3210),875,"Factory Staff"},
+	{"Graveyard",CFrame.new(-9515,142,6078),950,"Zombie"},
+	{"Snow Mountain",CFrame.new(753,408,-5274),1000,"Snow Trooper"},
+	{"Hot and Cold",CFrame.new(-5428,16,-5297),1100,"Lab Subordinate"},
+	{"Cursed Ship",CFrame.new(923,125,32852),1350,"Ship Engineer"},
+	{"Forgotten Island",CFrame.new(-3054,236,-10147),1425,"Water Fighter"}
 }
 local R = { Run=true, Boss=false, Conns={}, Gui=nil, Status=nil, Esp=nil, Ghost={}, Fps=nil }
 local function on(c) if c then table.insert(R.Conns,c) end return c end
 local function parts() local ch=lp.Character; local h=ch and ch:FindFirstChildOfClass("Humanoid"); local r=ch and ch:FindFirstChild("HumanoidRootPart"); return (h and h.Health>0 and r) and ch or nil,h,r end
 local function alive(e) local h=e and e:FindFirstChildOfClass("Humanoid"); local r=e and (e:FindFirstChild("HumanoidRootPart") or e:FindFirstChild("Torso") or e.PrimaryPart); return h and r and h.Health>0 end
 local function comm() local rm=RS:FindFirstChild("Remotes"); return rm and rm:FindFirstChild("CommF_") or RS:FindFirstChild("CommF_",true) end
-local function lv() local d=lp:FindFirstChild("Data") or lp:FindFirstChild("leaderstats"); local v=d and (d:FindFirstChild("Level") or d:FindFirstChild("Lv.")); return v and v.Value or 1 end
+local function lv() local d=lp:FindFirstChild("Data") or lp:FindFirstChild("leaderstats"); local v=d and (d:FindFirstChild("Level") or d:FindFirstChild("Lv.")); return v and v.Value or 700 end
 local function isl() local l,pick=lv(),Islands[1]; for _,x in ipairs(Islands) do if l>=x[3] then pick=x end end return pick end
 local function tp(cf) local _,_,r=parts(); if r and cf then r.AssemblyLinearVelocity=Vector3.zero; r.CFrame=cf; return true end end
 
@@ -81,7 +85,7 @@ local function scanESP()
 	end
 	for _,x in ipairs(list) do
 		local id=x[1]:GetDebugId()
-		if not C.Seen[id] then C.Seen[id]=true; if C.Alert then warn("[Delta] Fruit:",x[1].Name) end end
+		if not C.Seen[id] then C.Seen[id]=true; if C.Alert then warn("[Delta S2] Fruit:",x[1].Name) end end
 	end
 end
 
@@ -112,17 +116,17 @@ local function act(e)
 end
 
 local function buildGUI()
-	local pg=lp:WaitForChild("PlayerGui",10); if not pg then return end
-	local old=pg:FindFirstChild("DeltaCompact"); if old then old:Destroy() end
-	local g=Instance.new("ScreenGui",pg); g.Name="DeltaCompact"; g.ResetOnSpawn=false; R.Gui=g
-	local bub=Instance.new("TextButton",g); bub.Size=UDim2.new(0,96,0,30); bub.Position=UDim2.new(0,12,0,84); bub.Text="Delta"; bub.Active=true; bub.Draggable=true; Instance.new("UICorner",bub)
+	local pg=lp:WaitForChild("PlayerGui",15); if not pg then return end
+	local old=pg:FindFirstChild("DeltaSea2"); if old then old:Destroy() end
+	local g=Instance.new("ScreenGui",pg); g.Name="DeltaSea2"; g.ResetOnSpawn=false; R.Gui=g
+	local bub=Instance.new("TextButton",g); bub.Size=UDim2.new(0,104,0,30); bub.Position=UDim2.new(0,12,0,84); bub.Text="Delta S2"; bub.Active=true; bub.Draggable=true; Instance.new("UICorner",bub)
 	local p=Instance.new("Frame",g); p.Size=UDim2.new(0,360,0,260); p.Position=UDim2.new(0.5,-180,0.5,-130); p.BackgroundColor3=Color3.fromRGB(18,20,28); p.Active=true; p.Draggable=true; Instance.new("UICorner",p)
-	local st=Instance.new("TextLabel",p); st.Size=UDim2.new(1,-40,0,24); st.Position=UDim2.new(0,10,0,4); st.BackgroundTransparency=1; st.TextColor3=Color3.new(1,1,1); st.TextXAlignment=Enum.TextXAlignment.Left; st.Text="Ready"; R.Status=st
+	local st=Instance.new("TextLabel",p); st.Size=UDim2.new(1,-40,0,24); st.Position=UDim2.new(0,10,0,4); st.BackgroundTransparency=1; st.TextColor3=Color3.new(1,1,1); st.TextXAlignment=Enum.TextXAlignment.Left; st.Text="Sea 2 Ready"; R.Status=st
 	local x=Instance.new("TextButton",p); x.Size=UDim2.new(0,24,0,24); x.Position=UDim2.new(1,-30,0,4); x.Text="X"; x.MouseButton1Click:Connect(function() p.Visible=false end)
 	bub.MouseButton1Click:Connect(function() p.Visible=not p.Visible end)
 	local bar=Instance.new("Frame",p); bar.Size=UDim2.new(0,95,1,-36); bar.Position=UDim2.new(0,8,0,30); bar.BackgroundTransparency=1
 	local body=Instance.new("ScrollingFrame",p); body.Size=UDim2.new(1,-118,1,-36); body.Position=UDim2.new(0,110,0,30); body.BackgroundTransparency=1; body.ScrollBarThickness=3
-	local pages,tabs={},{}
+	local pages={}
 	local function addBtn(parent,y,h,txt,fn) local b=Instance.new("TextButton",parent); b.Size=UDim2.new(1,0,0,h); b.Position=UDim2.new(0,0,0,y); b.BackgroundColor3=Color3.fromRGB(36,42,58); b.TextColor3=Color3.new(1,1,1); b.TextSize=11; b.Text=txt; Instance.new("UICorner",b); b.MouseButton1Click:Connect(function() fn(b) end); return b end
 	for i,name in ipairs({"Main","TP","More"}) do
 		local pgF=Instance.new("ScrollingFrame",body); pgF.Size=UDim2.new(1,0,1,0); pgF.Visible=i==1; pgF.BackgroundTransparency=1; pgF.ScrollBarThickness=2; pages[name]=pgF
@@ -130,7 +134,7 @@ local function buildGUI()
 	end
 	local function tog(pgF,y,k,lbl) addBtn(pgF,y,28,lbl..": "..(C[k] and "ON" or "OFF"),function(b) C[k]=not C[k]; b.Text=lbl..": "..(C[k] and "ON" or "OFF"); if k=="Stealth" then stealth(C.Stealth) elseif k=="FPS" then fps(C.FPS) end end) end
 	tog(pages.Main,0,"Farm","Auto Farm"); tog(pages.Main,32,"Quest","Auto Quest"); tog(pages.Main,64,"Haki","Auto Haki"); tog(pages.Main,96,"Skills","Skills Z-X-C-V"); tog(pages.Main,128,"Bring","Bring Mobs"); tog(pages.Main,160,"Stealth","Stealth")
-	addBtn(pages.Main,192,28,"Boss Fight",function() C.Farm=false; R.Boss=true end)
+	addBtn(pages.Main,192,28,"Boss: "..Bosses[C.Boss],function(b) C.Boss=(C.Boss%#Bosses)+1; b.Text="Boss: "..Bosses[C.Boss]; C.Farm=false; R.Boss=true end)
 	for i,x in ipairs(Islands) do addBtn(pages.TP,(i-1)*32,28,x[1],function() tp(x[2]) end) end
 	tog(pages.More,0,"ESP","Fruit ESP"); tog(pages.More,32,"Store","Auto Store"); tog(pages.More,64,"Stats","Auto Stats"); tog(pages.More,96,"FPS","FPS Boost")
 	addBtn(pages.More,128,28,"TP Fruit",function() local f=fruits(); table.sort(f,function(a,b) local _,_,r=parts(); return r and (r.Position-a[2].Position).Magnitude<(r.Position-b[2].Position).Magnitude end); if f[1] then tp(f[1][2].CFrame+Vector3.new(0,4,0)) end end)
@@ -152,10 +156,10 @@ local t1=task.spawn(function()
 			if C.Stats and rm and os.clock()-C.STime>2 then pcall(function() rm:InvokeServer("AddPoint",C.Stat,1) end) end
 			if C.Store and rm then for _,c in ipairs({lp:FindFirstChild("Backpack"),lp.Character}) do if c then for _,it in ipairs(c:GetChildren()) do if it:IsA("Tool") and it.Name:lower():find("fruit",1,true) then pcall(function() rm:InvokeServer("StoreFruit",it.Name,it) end) end end end end
 			if not alive(C.Target) then C.Target=findMob() end
-			if C.Target then act(C.Target); if R.Status then R.Status.Text="Farm: "..C.Target.Name end end
+			if C.Target then act(C.Target); if R.Status then R.Status.Text="S2 Farm: "..C.Target.Name end end
 			task.wait(0.22)
 		elseif R.Boss then
-			local b=findMob(Bosses[C.Boss]); if not b then R.Boss=false else act(b); if R.Status then R.Status.Text="Boss: "..b.Name end end
+			local b=findMob(Bosses[C.Boss]); if not b then R.Boss=false else act(b); if R.Status then R.Status.Text="S2 Boss: "..b.Name end end
 			task.wait(0.22)
 		else task.wait(0.25) end
 	end
@@ -164,7 +168,7 @@ end)
 local t2=task.spawn(function()
 	while R.Run do
 		pcall(scanESP)
-		if R.Status and not C.Farm and not R.Boss then R.Status.Text=("Idle | Lv.%d | Fruits:%d"):format(lv(),#fruits()) end
+		if R.Status and not C.Farm and not R.Boss then R.Status.Text=("S2 Idle | Lv.%d | Fruits:%d"):format(lv(),#fruits()) end
 		task.wait(2.5)
 	end
 end)
@@ -174,4 +178,4 @@ getgenv().DeltaCleanup=function()
 	for _,c in ipairs(R.Conns) do pcall(function() c:Disconnect() end) end
 	stealth(false); fps(false); if R.Esp then pcall(function() R.Esp:Destroy() end) end; if R.Gui then pcall(function() R.Gui:Destroy() end) end
 end
-print("[Delta] Compact Script Loaded")
+print("[Delta] Sea 2 Script Loaded")
