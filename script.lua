@@ -1,588 +1,177 @@
--- Delta Hub | Blox Fruits Enemies Folder Client Script (Delta Ready + Fallback GUI)
-local Players = game:GetService("Players")
-local player = Players.LocalPlayer
+local Players, RS, TS, HS, VIM, L = game:GetService("Players"), game:GetService("ReplicatedStorage"), game:GetService("TeleportService"), game:GetService("HttpService"), game:GetService("VirtualInputManager"), game:GetService("Lighting")
+local lp = Players.LocalPlayer
+if getgenv and getgenv().DeltaCleanup then pcall(getgenv().DeltaCleanup) end
 
-if getgenv and type(getgenv().DeltaBloxFarmCleanup) == "function" then
-	pcall(getgenv().DeltaBloxFarmCleanup)
-end
-
--- 1. Configuration
-local Config = {
-	AutoFarm = false,
-	AutoLevel = false,
-	AutoEquipTool = true,
-	SelectedBoss = "Gorilla King",
-	AttackDelay = 0.35,
-	DistanceBehind = 7,
-	HeightOffset = 0,
-	UITheme = true
+local C = { Farm=false, Quest=true, Equip=true, Haki=true, Skills=false, Bring=false, Retreat=true, Stats=false, Stat="Melee", Store=true, ESP=true, Alert=true, Stealth=false, FPS=false, AFK=true, Boss=1, Dist=7.5, Mode="Above", QTime=0, STime=0, HTime=0, Target=nil, Home=nil, WP={}, Seen={} }
+local Bosses = {"Gorilla King","Bobby","Yeti","Mob Leader","Vice Admiral"}
+local Stats = {"Melee","Defense","Sword","Demon Fruit"}
+local Islands = {
+	{"Starter",CFrame.new(1059,16,1544),0,"Bandit"},{"Jungle",CFrame.new(-1601,37,153),15,"Monkey"},
+	{"Pirate",CFrame.new(-1142,5,3828),30,"Pirate"},{"Desert",CFrame.new(945,21,4373),60,"Desert Bandit"},
+	{"Frozen",CFrame.new(1348,87,-1325),90,"Snow Bandit"},{"Marine",CFrame.new(-4505,21,4260),120,"Marine"}
 }
+local R = { Run=true, Boss=false, Conns={}, Gui=nil, Status=nil, Esp=nil, Ghost={}, Fps=nil }
+local function on(c) if c then table.insert(R.Conns,c) end return c end
+local function parts() local ch=lp.Character; local h=ch and ch:FindFirstChildOfClass("Humanoid"); local r=ch and ch:FindFirstChild("HumanoidRootPart"); return (h and h.Health>0 and r) and ch or nil,h,r end
+local function alive(e) local h=e and e:FindFirstChildOfClass("Humanoid"); local r=e and (e:FindFirstChild("HumanoidRootPart") or e:FindFirstChild("Torso") or e.PrimaryPart); return h and r and h.Health>0 end
+local function comm() local rm=RS:FindFirstChild("Remotes"); return rm and rm:FindFirstChild("CommF_") or RS:FindFirstChild("CommF_",true) end
+local function lv() local d=lp:FindFirstChild("Data") or lp:FindFirstChild("leaderstats"); local v=d and (d:FindFirstChild("Level") or d:FindFirstChild("Lv.")); return v and v.Value or 1 end
+local function isl() local l,pick=lv(),Islands[1]; for _,x in ipairs(Islands) do if l>=x[3] then pick=x end end return pick end
+local function tp(cf) local _,_,r=parts(); if r and cf then r.AssemblyLinearVelocity=Vector3.zero; r.CFrame=cf; return true end end
 
-local BossList = {
-	"Gorilla King",
-	"Bobby",
-	"Yeti",
-	"Mob Leader",
-	"Vice Admiral"
-}
-
-local KnownLevels = {
-	["Bandit"] = 5,
-	["Monkey"] = 14,
-	["Gorilla"] = 20,
-	["Gorilla King"] = 25,
-	["Bobby"] = 55,
-	["Yeti"] = 110,
-	["Mob Leader"] = 120,
-	["Vice Admiral"] = 130,
-}
-
-local Runtime = {
-	Running = true,
-	Cleaned = false,
-	BossFightActive = false,
-	Connections = {},
-	FallbackGui = nil
-}
-
-local function trackConnection(conn)
-	if conn then
-		table.insert(Runtime.Connections, conn)
-	end
-	return conn
-end
-
--- 2. Character & Enemies Helpers
-local function getCharacterParts()
-	local char = player.Character
-	if not char or not char.Parent then return nil, nil, nil end
-	local hum = char:FindFirstChildOfClass("Humanoid")
-	local root = char:FindFirstChild("HumanoidRootPart")
-	if not hum or hum.Health <= 0 or not root or not root.Parent then
-		return nil, nil, nil
-	end
-	return char, hum, root
-end
-
-local function getEnemiesFolder()
-	local enemies = workspace:FindFirstChild("Enemies")
-	if enemies then
-		return enemies
-	end
-	return workspace:FindFirstChild("TrainingNPCs")
-end
-
-local function getPlayerLevel()
-	local ls = player:FindFirstChild("leaderstats")
-	local lvl = ls and (ls:FindFirstChild("Level") or ls:FindFirstChild("Lv."))
-	if lvl and lvl:IsA("ValueBase") and type(lvl.Value) == "number" then
-		return lvl.Value
-	end
-	local data = player:FindFirstChild("Data")
-	local dLvl = data and data:FindFirstChild("Level")
-	if dLvl and dLvl:IsA("ValueBase") and type(dLvl.Value) == "number" then
-		return dLvl.Value
-	end
-	return nil
-end
-
-local function getEnemyLevel(enemy)
-	if not enemy then return 1 end
-	local attr = enemy:GetAttribute("Level")
-	if type(attr) == "number" then return attr end
-
-	local valObj = enemy:FindFirstChild("Level")
-	if valObj and valObj:IsA("ValueBase") and type(valObj.Value) == "number" then
-		return valObj.Value
-	end
-
-	local hum = enemy:FindFirstChildOfClass("Humanoid")
-	if hum then
-		local hAttr = hum:GetAttribute("Level")
-		if type(hAttr) == "number" then return hAttr end
-	end
-
-	return KnownLevels[enemy.Name] or 1
-end
-
-local function getEnemyRoot(enemy)
-	if not enemy or not enemy.Parent then return nil end
-	return enemy:FindFirstChild("HumanoidRootPart")
-		or enemy:FindFirstChild("Torso")
-		or enemy:FindFirstChild("UpperTorso")
-		or enemy:FindFirstChild("Head")
-		or enemy.PrimaryPart
-end
-
-local function isEnemyAlive(enemy)
-	if not enemy or not enemy.Parent then return false end
-	local hum = enemy:FindFirstChildOfClass("Humanoid")
-	local root = getEnemyRoot(enemy)
-	return hum ~= nil and root ~= nil and root.Parent ~= nil and hum.Health > 0
-end
-
-local function findTarget(forceBossName)
-	local folder = getEnemiesFolder()
-	if not folder then return nil end
-
-	local _, _, myRoot = getCharacterParts()
-	local myLevel = getPlayerLevel()
-
-	local bestEnemy = nil
-	local bestScore = -math.huge
-
-	for _, enemy in ipairs(folder:GetChildren()) do
-		if enemy:IsA("Model") and isEnemyAlive(enemy) then
-			local root = getEnemyRoot(enemy)
-			if root then
-				if forceBossName then
-					if string.find(string.lower(enemy.Name), string.lower(forceBossName), 1, true) then
-						return enemy
-					end
-				else
-					local dist = myRoot and (myRoot.Position - root.Position).Magnitude or 0
-					local enemyLvl = getEnemyLevel(enemy)
-
-					if Config.AutoLevel and myLevel then
-						if myLevel >= enemyLvl then
-							local score = (enemyLvl * 1000) - dist
-							if score > bestScore then
-								bestScore = score
-								bestEnemy = enemy
-							end
-						end
-					else
-						local score = -dist
-						if score > bestScore then
-							bestScore = score
-							bestEnemy = enemy
-						end
-					end
-				end
+local function findMob(force)
+	local f=workspace:FindFirstChild("Enemies") or workspace:FindFirstChild("TrainingNPCs"); if not f then return end
+	local _,_,r=parts(); local best,bd=nil,math.huge
+	for _,e in ipairs(f:GetChildren()) do
+		if e:IsA("Model") and alive(e) then
+			local er=e:FindFirstChild("HumanoidRootPart") or e:FindFirstChild("Torso") or e.PrimaryPart
+			if er then
+				if force and e.Name:lower():find(force:lower(),1,true) then return e end
+				local d=r and (r.Position-er.Position).Magnitude or 0
+				if d<bd then bd,best=d,e end
 			end
 		end
 	end
-
-	return bestEnemy
+	return best
 end
 
-local function equipWeaponIfNeeded(char, hum)
-	if not Config.AutoEquipTool or not char then return end
-	if char:FindFirstChildOfClass("Tool") then return end
-
-	local backpack = player:FindFirstChildOfClass("Backpack")
-	if not backpack then return end
-
-	for _, item in ipairs(backpack:GetChildren()) do
-		if item:IsA("Tool") then
-			if hum then
-				local ok = pcall(function()
-					hum:EquipTool(item)
-				end)
-				if ok and item.Parent == char then
-					break
-				end
-			end
-			pcall(function()
-				item.Parent = char
-			end)
-			break
+local function stealth(onOff)
+	local ch=lp.Character; if not ch then return end
+	if onOff then
+		for _,o in ipairs(ch:GetDescendants()) do
+			if o:IsA("BasePart") and R.Ghost[o]==nil then R.Ghost[o]=o.LocalTransparencyModifier; o.LocalTransparencyModifier=1
+			elseif o:IsA("BillboardGui") and R.Ghost[o]==nil then R.Ghost[o]=o.Enabled; o.Enabled=false end
 		end
+	else
+		for o,v in pairs(R.Ghost) do if o and o.Parent then pcall(function() if o:IsA("BasePart") then o.LocalTransparencyModifier=v else o.Enabled=v end end) end end
+		table.clear(R.Ghost)
 	end
 end
 
-local function moveToEnemy(enemy)
-	local char, _, myRoot = getCharacterParts()
-	local targetRoot = getEnemyRoot(enemy)
-	if not (char and myRoot and targetRoot) then return false end
+local function fps(onOff)
+	if onOff and not R.Fps then
+		R.Fps=L.GlobalShadows; pcall(function() L.GlobalShadows=false; settings().Rendering.QualityLevel=Enum.QualityLevel.Level01 end)
+		for _,p in ipairs(workspace:GetDescendants()) do if p:IsA("BasePart") then p.Material=Enum.Material.SmoothPlastic elseif p:IsA("ParticleEmitter") then p.Enabled=false end end
+	elseif not onOff and R.Fps~=nil then
+		pcall(function() L.GlobalShadows=R.Fps end); R.Fps=nil
+	end
+end
 
-	return pcall(function()
-		local offset = CFrame.new(0, Config.HeightOffset, Config.DistanceBehind)
-		local targetCFrame = targetRoot.CFrame * offset
-		local lookAtCFrame = CFrame.lookAt(targetCFrame.Position, targetRoot.Position)
-		if (myRoot.Position - lookAtCFrame.Position).Magnitude > 1.5 then
-			myRoot.CFrame = lookAtCFrame
+local function fruits()
+	local t={}
+	for _,o in ipairs(workspace:GetDescendants()) do
+		if not o:IsDescendantOf(lp) and o.Name:lower():find("fruit",1,true) then
+			local p=o:IsA("Tool") and o:FindFirstChild("Handle") or (o:IsA("Model") and (o.PrimaryPart or o:FindFirstChild("Handle")))
+			if p then table.insert(t,{o,p}) end
 		end
+	end
+	return t
+end
+
+local function scanESP()
+	if R.Esp then pcall(function() R.Esp:Destroy() end); R.Esp=nil end
+	local list=fruits(); local pg=lp:FindFirstChild("PlayerGui"); local _,_,r=parts()
+	if C.ESP and pg then
+		local f=Instance.new("Folder",pg); f.Name="DeltaFruitESP"; R.Esp=f
+		for _,x in ipairs(list) do
+			local g=Instance.new("BillboardGui",f); g.Adornee=x[2]; g.Size=UDim2.new(0,150,0,30); g.StudsOffset=Vector3.new(0,3,0); g.AlwaysOnTop=true
+			local l=Instance.new("TextLabel",g); l.Size=UDim2.new(1,0,1,0); l.BackgroundTransparency=0.3; l.TextColor3=Color3.fromRGB(255,215,70); l.Font=Enum.Font.GothamBold; l.TextSize=11
+			l.Text=x[1].Name.." ["..math.floor(r and (r.Position-x[2].Position).Magnitude or 0).."m]"
+		end
+	end
+	for _,x in ipairs(list) do
+		local id=x[1]:GetDebugId()
+		if not C.Seen[id] then C.Seen[id]=true; if C.Alert then warn("[Delta] Fruit:",x[1].Name) end end
+	end
+end
+
+local function hop()
+	task.spawn(function()
+		local ok,body=pcall(function() return game:HttpGet(("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=30"):format(game.PlaceId)) end)
+		local data=ok and select(2,pcall(function() return HS:JSONDecode(body) end))
+		if type(data)=="table" and type(data.data)=="table" then
+			for _,s in ipairs(data.data) do if tostring(s.id)~=tostring(game.JobId) and (s.playing or 0)<(s.maxPlayers or 12) then pcall(function() TS:TeleportToPlaceInstance(game.PlaceId,s.id,lp) end); return end end
+		end
+		pcall(function() TS:TeleportToPlaceInstance(game.PlaceId,game.JobId,lp) end)
 	end)
 end
 
-local function attackEnemy(enemy)
-	local char, hum, _ = getCharacterParts()
-	if not char or not isEnemyAlive(enemy) then return end
-
-	equipWeaponIfNeeded(char, hum)
-	local tool = char:FindFirstChildOfClass("Tool")
-	if tool then
-		pcall(function()
-			tool:Activate()
-		end)
+local function act(e)
+	local ch,h,r=parts(); local er=e and (e:FindFirstChild("HumanoidRootPart") or e:FindFirstChild("Torso") or e.PrimaryPart)
+	if not (ch and h and r and er) then return end
+	if C.Retreat and (h.Health/math.max(h.MaxHealth,1))*100<=25 then tp(r.CFrame+Vector3.new(0,80,0)); return end
+	local off=C.Mode=="Behind" and CFrame.new(0,0,C.Dist) or CFrame.new(0,C.Dist,0)
+	r.CFrame=CFrame.lookAt((er.CFrame*off).Position,er.Position)
+	if C.Bring then
+		local f=workspace:FindFirstChild("Enemies")
+		if f then for _,m in ipairs(f:GetChildren()) do local mr=m~=e and alive(m) and m:FindFirstChild("HumanoidRootPart"); if mr and (mr.Position-er.Position).Magnitude<130 then mr.CanCollide=false; mr.CFrame=er.CFrame*CFrame.new(0,0,-4) end end end
 	end
+	if C.Equip and not ch:FindFirstChildOfClass("Tool") then local bp=lp:FindFirstChild("Backpack"); local t=bp and bp:FindFirstChildOfClass("Tool"); if t then pcall(function() h:EquipTool(t) end) end end
+	local t=ch:FindFirstChildOfClass("Tool"); if t then pcall(function() t:Activate() end) end
+	if C.Skills and os.clock()-C.STime>1.8 then C.STime=os.clock(); for _,k in ipairs({Enum.KeyCode.Z,Enum.KeyCode.X,Enum.KeyCode.C,Enum.KeyCode.V}) do pcall(function() VIM:SendKeyEvent(true,k,false,game); task.wait(0.05); VIM:SendKeyEvent(false,k,false,game) end) end end
 end
 
-local function startBossFight()
-	local boss = findTarget(Config.SelectedBoss)
-	if not boss then
-		warn("[Delta Hub] Boss not found in Enemies:", Config.SelectedBoss)
-		return
+local function buildGUI()
+	local pg=lp:WaitForChild("PlayerGui",10); if not pg then return end
+	local old=pg:FindFirstChild("DeltaCompact"); if old then old:Destroy() end
+	local g=Instance.new("ScreenGui",pg); g.Name="DeltaCompact"; g.ResetOnSpawn=false; R.Gui=g
+	local bub=Instance.new("TextButton",g); bub.Size=UDim2.new(0,96,0,30); bub.Position=UDim2.new(0,12,0,84); bub.Text="Delta"; bub.Active=true; bub.Draggable=true; Instance.new("UICorner",bub)
+	local p=Instance.new("Frame",g); p.Size=UDim2.new(0,360,0,260); p.Position=UDim2.new(0.5,-180,0.5,-130); p.BackgroundColor3=Color3.fromRGB(18,20,28); p.Active=true; p.Draggable=true; Instance.new("UICorner",p)
+	local st=Instance.new("TextLabel",p); st.Size=UDim2.new(1,-40,0,24); st.Position=UDim2.new(0,10,0,4); st.BackgroundTransparency=1; st.TextColor3=Color3.new(1,1,1); st.TextXAlignment=Enum.TextXAlignment.Left; st.Text="Ready"; R.Status=st
+	local x=Instance.new("TextButton",p); x.Size=UDim2.new(0,24,0,24); x.Position=UDim2.new(1,-30,0,4); x.Text="X"; x.MouseButton1Click:Connect(function() p.Visible=false end)
+	bub.MouseButton1Click:Connect(function() p.Visible=not p.Visible end)
+	local bar=Instance.new("Frame",p); bar.Size=UDim2.new(0,95,1,-36); bar.Position=UDim2.new(0,8,0,30); bar.BackgroundTransparency=1
+	local body=Instance.new("ScrollingFrame",p); body.Size=UDim2.new(1,-118,1,-36); body.Position=UDim2.new(0,110,0,30); body.BackgroundTransparency=1; body.ScrollBarThickness=3
+	local pages,tabs={},{}
+	local function addBtn(parent,y,h,txt,fn) local b=Instance.new("TextButton",parent); b.Size=UDim2.new(1,0,0,h); b.Position=UDim2.new(0,0,0,y); b.BackgroundColor3=Color3.fromRGB(36,42,58); b.TextColor3=Color3.new(1,1,1); b.TextSize=11; b.Text=txt; Instance.new("UICorner",b); b.MouseButton1Click:Connect(function() fn(b) end); return b end
+	for i,name in ipairs({"Main","TP","More"}) do
+		local pgF=Instance.new("ScrollingFrame",body); pgF.Size=UDim2.new(1,0,1,0); pgF.Visible=i==1; pgF.BackgroundTransparency=1; pgF.ScrollBarThickness=2; pages[name]=pgF
+		addBtn(bar,(i-1)*34,30,name,function() for k,v in pairs(pages) do v.Visible=k==name end end)
 	end
-	Config.AutoFarm = false
-	Runtime.BossFightActive = true
-	if moveToEnemy(boss) then
-		attackEnemy(boss)
-	end
+	local function tog(pgF,y,k,lbl) addBtn(pgF,y,28,lbl..": "..(C[k] and "ON" or "OFF"),function(b) C[k]=not C[k]; b.Text=lbl..": "..(C[k] and "ON" or "OFF"); if k=="Stealth" then stealth(C.Stealth) elseif k=="FPS" then fps(C.FPS) end end) end
+	tog(pages.Main,0,"Farm","Auto Farm"); tog(pages.Main,32,"Quest","Auto Quest"); tog(pages.Main,64,"Haki","Auto Haki"); tog(pages.Main,96,"Skills","Skills Z-X-C-V"); tog(pages.Main,128,"Bring","Bring Mobs"); tog(pages.Main,160,"Stealth","Stealth")
+	addBtn(pages.Main,192,28,"Boss Fight",function() C.Farm=false; R.Boss=true end)
+	for i,x in ipairs(Islands) do addBtn(pages.TP,(i-1)*32,28,x[1],function() tp(x[2]) end) end
+	tog(pages.More,0,"ESP","Fruit ESP"); tog(pages.More,32,"Store","Auto Store"); tog(pages.More,64,"Stats","Auto Stats"); tog(pages.More,96,"FPS","FPS Boost")
+	addBtn(pages.More,128,28,"TP Fruit",function() local f=fruits(); table.sort(f,function(a,b) local _,_,r=parts(); return r and (r.Position-a[2].Position).Magnitude<(r.Position-b[2].Position).Magnitude end); if f[1] then tp(f[1][2].CFrame+Vector3.new(0,4,0)) end end)
+	addBtn(pages.More,160,28,"Set/TP Home",function(b) local _,_,r=parts(); if not C.Home and r then C.Home=r.CFrame; b.Text="TP Home" elseif C.Home then tp(C.Home) end end)
+	addBtn(pages.More,192,28,"Hop / Rejoin",hop)
+	pages.Main.CanvasSize,pages.TP.CanvasSize,pages.More.CanvasSize=UDim2.new(0,0,0,230),UDim2.new(0,0,0,#Islands*32+8),UDim2.new(0,0,0,230)
 end
+task.spawn(buildGUI)
 
--- 3. UI Library Loader (with safe fallback)
-local function loadLibrary()
-	local httpGet = (type(game) == "userdata" and type(game.HttpGet) == "function")
-		and function(u) return game:HttpGet(u) end
-		or nil
-	local compile = (type(loadstring) == "function") and loadstring or nil
+on(lp.Idled:Connect(function() if C.AFK then pcall(function() VIM:SendMouseButtonEvent(0,0,0,true,game,0); VIM:SendMouseButtonEvent(0,0,0,false,game,0) end) end end))
+on(lp.CharacterAdded:Connect(function() R.Boss=false; C.Target=nil; task.wait(0.8); if C.Stealth then stealth(true) end end))
 
-	if not httpGet or not compile then
-		warn("[Delta Hub] HttpGet or loadstring unavailable")
-		return nil
-	end
-
-	local urls = {
-		"https://raw.githubusercontent.com/x2neptunedev/Delta-UI/main/Library.lua",
-	}
-
-	for _, url in ipairs(urls) do
-		local ok, lib = pcall(function()
-			local source = httpGet(url)
-			if type(source) ~= "string" or #source == 0 then
-				error("Empty UI Library response")
-			end
-			local trimmed = source:match("^%s*(.-)%s*$") or ""
-			if trimmed:sub(1, 1) == "<" or trimmed:lower():find("<!doctype html", 1, true) then
-				error("HTML response instead of Lua")
-			end
-			local chunk = compile(source)
-			if type(chunk) ~= "function" then
-				error("Failed to compile UI Library chunk")
-			end
-			return chunk()
-		end)
-
-		if ok and type(lib) == "table" then
-			return lib
-		end
-		warn("[Delta Hub] Failed to load UI Library:", tostring(lib))
-	end
-
-	return nil
-end
-
-local function createFallbackGUI()
-	local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 10)
-	if not playerGui then
-		warn("[Delta Hub] PlayerGui not found for fallback UI")
-		return
-	end
-
-	local oldGui = playerGui:FindFirstChild("DeltaHubFallbackGui")
-	if oldGui then
-		oldGui:Destroy()
-	end
-
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "DeltaHubFallbackGui"
-	gui.ResetOnSpawn = false
-	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	gui.Parent = playerGui
-	Runtime.FallbackGui = gui
-
-	local frame = Instance.new("Frame")
-	frame.Size = UDim2.new(0, 240, 0, 225)
-	frame.Position = UDim2.new(0, 20, 0.5, -112)
-	frame.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
-	frame.BorderSizePixel = 0
-	frame.Active = true
-	frame.Draggable = true
-	frame.Parent = gui
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 10)
-	corner.Parent = frame
-
-	local title = Instance.new("TextLabel")
-	title.Size = UDim2.new(1, -40, 0, 34)
-	title.Position = UDim2.new(0, 10, 0, 4)
-	title.BackgroundTransparency = 1
-	title.Text = "Delta Hub (Fallback)"
-	title.TextColor3 = Color3.fromRGB(255, 255, 255)
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.Font = Enum.Font.GothamBold
-	title.TextSize = 14
-	title.Parent = frame
-
-	local closeBtn = Instance.new("TextButton")
-	closeBtn.Size = UDim2.new(0, 28, 0, 28)
-	closeBtn.Position = UDim2.new(1, -34, 0, 7)
-	closeBtn.BackgroundColor3 = Color3.fromRGB(160, 45, 55)
-	closeBtn.Text = "X"
-	closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	closeBtn.Font = Enum.Font.GothamBold
-	closeBtn.TextSize = 13
-	closeBtn.Parent = frame
-
-	local closeCorner = Instance.new("UICorner")
-	closeCorner.CornerRadius = UDim.new(0, 6)
-	closeCorner.Parent = closeBtn
-
-	local function makeToggleButton(textPrefix, yPos, initialState, onToggle)
-		local btn = Instance.new("TextButton")
-		btn.Size = UDim2.new(1, -20, 0, 34)
-		btn.Position = UDim2.new(0, 10, 0, yPos)
-		btn.BackgroundColor3 = initialState and Color3.fromRGB(45, 130, 85) or Color3.fromRGB(45, 49, 60)
-		btn.Text = textPrefix .. ": " .. (initialState and "ON" or "OFF")
-		btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-		btn.Font = Enum.Font.GothamSemibold
-		btn.TextSize = 13
-		btn.Parent = frame
-
-		local c = Instance.new("UICorner")
-		c.CornerRadius = UDim.new(0, 7)
-		c.Parent = btn
-
-		btn.MouseButton1Click:Connect(function()
-			local nextState = onToggle()
-			btn.Text = textPrefix .. ": " .. (nextState and "ON" or "OFF")
-			btn.BackgroundColor3 = nextState and Color3.fromRGB(45, 130, 85) or Color3.fromRGB(45, 49, 60)
-		end)
-		return btn
-	end
-
-	makeToggleButton("Auto Farm", 46, Config.AutoFarm, function()
-		Config.AutoFarm = not Config.AutoFarm
-		if Config.AutoFarm then
-			Runtime.BossFightActive = false
-		end
-		return Config.AutoFarm
-	end)
-
-	makeToggleButton("Auto Level", 88, Config.AutoLevel, function()
-		Config.AutoLevel = not Config.AutoLevel
-		return Config.AutoLevel
-	end)
-
-	makeToggleButton("Auto Equip", 130, Config.AutoEquipTool, function()
-		Config.AutoEquipTool = not Config.AutoEquipTool
-		return Config.AutoEquipTool
-	end)
-
-	local bossBtn = Instance.new("TextButton")
-	bossBtn.Size = UDim2.new(1, -20, 0, 34)
-	bossBtn.Position = UDim2.new(0, 10, 0, 172)
-	bossBtn.BackgroundColor3 = Color3.fromRGB(65, 95, 175)
-	bossBtn.Text = "Boss Fight (" .. Config.SelectedBoss .. ")"
-	bossBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	bossBtn.Font = Enum.Font.GothamSemibold
-	bossBtn.TextSize = 12
-	bossBtn.Parent = frame
-
-	local bossCorner = Instance.new("UICorner")
-	bossCorner.CornerRadius = UDim.new(0, 7)
-	bossCorner.Parent = bossBtn
-
-	bossBtn.MouseButton1Click:Connect(function()
-		startBossFight()
-	end)
-
-	closeBtn.MouseButton1Click:Connect(function()
-		gui.Enabled = false
-	end)
-end
-
--- 4. UI Setup
-local Library = loadLibrary()
-local Window = nil
-
-if Library then
-	local okWin, win = pcall(function()
-		return Library:CreateWindow({
-			Title = "Blox Fruits | Delta Hub",
-			SubTitle = "Enemies Folder Mode"
-		})
-	end)
-	if okWin and win then
-		Window = win
-	end
-end
-
-if Window then
-	local function createTabSafe(name)
-		local okTab, tab = pcall(function()
-			return Window:CreateTab(name)
-		end)
-		return (okTab and tab) and tab or nil
-	end
-
-	local Main = createTabSafe("Main")
-	local Boss = createTabSafe("Bosses")
-	local Settings = createTabSafe("Settings")
-
-	local function createToggleSafe(tab, opts)
-		if not tab then return end
-		local ok = pcall(function()
-			tab:CreateToggle({
-				Name = opts.Name,
-				Default = opts.Default,
-				Callback = opts.Callback
-			})
-		end)
-		if not ok then
-			pcall(function()
-				tab:CreateToggle(opts.Name, opts.Default, opts.Callback)
-			end)
-		end
-	end
-
-	createToggleSafe(Main, {
-		Name = "Auto Farm",
-		Default = false,
-		Callback = function(value)
-			Config.AutoFarm = not not value
-			if Config.AutoFarm then
-				Runtime.BossFightActive = false
-			end
-			print("[Delta Hub] Auto Farm:", Config.AutoFarm)
-		end
-	})
-
-	createToggleSafe(Main, {
-		Name = "Auto Level",
-		Default = false,
-		Callback = function(value)
-			Config.AutoLevel = not not value
-			print("[Delta Hub] Auto Level:", Config.AutoLevel)
-		end
-	})
-
-	createToggleSafe(Main, {
-		Name = "Auto Equip Weapon",
-		Default = Config.AutoEquipTool,
-		Callback = function(value)
-			Config.AutoEquipTool = not not value
-		end
-	})
-
-	if Boss then
-		pcall(function()
-			Boss:CreateDropdown({
-				Name = "Select Boss",
-				Options = BossList,
-				Default = Config.SelectedBoss,
-				Callback = function(value)
-					if type(value) == "string" then
-						Config.SelectedBoss = value
-						print("[Delta Hub] Selected Boss:", value)
-					end
-				end
-			})
-		end)
-
-		pcall(function()
-			Boss:CreateButton({
-				Name = "Boss Fight",
-				Callback = function()
-					startBossFight()
-				end
-			})
-		end)
-	end
-
-	createToggleSafe(Settings, {
-		Name = "UI Theme",
-		Default = Config.UITheme,
-		Callback = function(value)
-			Config.UITheme = not not value
-			if type(Library.SetTheme) == "function" then
-				pcall(function()
-					Library:SetTheme(Config.UITheme and "Dark" or "Light")
-				end)
-			end
-		end
-	})
-else
-	warn("[Delta Hub] Using fallback built-in GUI")
-	task.spawn(createFallbackGUI)
-end
-
--- 5. Character Lifecycle
-trackConnection(player.CharacterAdded:Connect(function()
-	Runtime.BossFightActive = false
-end))
-
--- 6. Main Farm & Boss Loops
-local farmThread = task.spawn(function()
-	while Runtime.Running do
-		if Config.AutoFarm and not Runtime.BossFightActive then
-			local _, _, myRoot = getCharacterParts()
-			if myRoot then
-				local target = findTarget(nil)
-				if target and moveToEnemy(target) then
-					attackEnemy(target)
-				end
-			end
-			task.wait(Config.AttackDelay)
-		else
-			task.wait(0.25)
-		end
+local t1=task.spawn(function()
+	while R.Run do
+		if C.Farm and not R.Boss then
+			local rm=comm()
+			if C.Haki and rm and os.clock()-C.HTime>8 then C.HTime=os.clock(); pcall(function() rm:InvokeServer("Buso") end) end
+			if C.Quest and rm and os.clock()-C.QTime>4 then C.QTime=os.clock(); pcall(function() rm:InvokeServer("StartQuest",isl()[4],1) end) end
+			if C.Stats and rm and os.clock()-C.STime>2 then pcall(function() rm:InvokeServer("AddPoint",C.Stat,1) end) end
+			if C.Store and rm then for _,c in ipairs({lp:FindFirstChild("Backpack"),lp.Character}) do if c then for _,it in ipairs(c:GetChildren()) do if it:IsA("Tool") and it.Name:lower():find("fruit",1,true) then pcall(function() rm:InvokeServer("StoreFruit",it.Name,it) end) end end end end
+			if not alive(C.Target) then C.Target=findMob() end
+			if C.Target then act(C.Target); if R.Status then R.Status.Text="Farm: "..C.Target.Name end end
+			task.wait(0.22)
+		elseif R.Boss then
+			local b=findMob(Bosses[C.Boss]); if not b then R.Boss=false else act(b); if R.Status then R.Status.Text="Boss: "..b.Name end end
+			task.wait(0.22)
+		else task.wait(0.25) end
 	end
 end)
 
-local bossThread = task.spawn(function()
-	while Runtime.Running do
-		if Runtime.BossFightActive then
-			local boss = findTarget(Config.SelectedBoss)
-			if not boss or not isEnemyAlive(boss) then
-				Runtime.BossFightActive = false
-				task.wait(0.25)
-			else
-				if moveToEnemy(boss) then
-					attackEnemy(boss)
-				end
-				task.wait(Config.AttackDelay)
-			end
-		else
-			task.wait(0.25)
-		end
+local t2=task.spawn(function()
+	while R.Run do
+		pcall(scanESP)
+		if R.Status and not C.Farm and not R.Boss then R.Status.Text=("Idle | Lv.%d | Fruits:%d"):format(lv(),#fruits()) end
+		task.wait(2.5)
 	end
 end)
 
-local function cleanup()
-	if Runtime.Cleaned then return end
-	Runtime.Cleaned = true
-	Runtime.Running = false
-	Runtime.BossFightActive = false
-	Config.AutoFarm = false
-
-	pcall(function()
-		task.cancel(farmThread)
-	end)
-	pcall(function()
-		task.cancel(bossThread)
-	end)
-
-	for _, conn in ipairs(Runtime.Connections) do
-		pcall(function()
-			conn:Disconnect()
-		end)
-	end
-	table.clear(Runtime.Connections)
-
-	if Runtime.FallbackGui then
-		pcall(function()
-			Runtime.FallbackGui:Destroy()
-		end)
-		Runtime.FallbackGui = nil
-	end
+getgenv().DeltaCleanup=function()
+	R.Run=false; C.Farm=false; R.Boss=false; pcall(task.cancel,t1); pcall(task.cancel,t2)
+	for _,c in ipairs(R.Conns) do pcall(function() c:Disconnect() end) end
+	stealth(false); fps(false); if R.Esp then pcall(function() R.Esp:Destroy() end) end; if R.Gui then pcall(function() R.Gui:Destroy() end) end
 end
-
-if getgenv then
-	getgenv().DeltaBloxFarmCleanup = cleanup
-end
-
-print("[Delta Hub] Enemies Folder Script Loaded")
+print("[Delta] Compact Script Loaded")
